@@ -4,8 +4,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
 
 jobs:
   build:
@@ -26,15 +25,35 @@ jobs:
           mkdir extracted
           unzip -q advanced-privacy-browser-mobile-build.zip -d extracted
 
-      - name: Build APK
+      - name: Detect Gradle version
+        id: project
         run: |
           PROJECT_DIR=$(dirname "$(find extracted -type f -name gradlew | head -n 1)")
-          chmod +x "$PROJECT_DIR/gradlew"
-          cd "$PROJECT_DIR"
-          ./gradlew assembleDebug
+          if [ ! -f "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" ]; then
+            echo "Gradle wrapper properties not found"
+            exit 1
+          fi
+          VERSION=$(sed -n 's/.*gradle-\([0-9.]*\)-\(bin\|all\)\.zip.*/\1/p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
+          if [ -z "$VERSION" ]; then
+            echo "Could not detect Gradle version"
+            exit 1
+          fi
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "gradle_version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: ${{ steps.project.outputs.gradle_version }}
+          validate-wrappers: false
+
+      - name: Build APK
+        run: |
+          cd "${{ steps.project.outputs.project_dir }}"
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Advanced-Privacy-Browser-APK
-          path: extracted/**/app/build/outputs/apk/debug/*.apk
+          path: ${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
