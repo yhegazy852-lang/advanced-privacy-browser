@@ -22,14 +22,29 @@ jobs:
 
       - name: Extract project
         run: |
-          mkdir extracted
+          set -e
+          mkdir -p extracted
           unzip -q advanced-privacy-browser-mobile-build.zip -d extracted
 
-      - name: Detect Gradle
+      - name: Detect project
         id: project
+        shell: bash
         run: |
+          set -e
           PROJECT_DIR=$(dirname "$(find extracted -type f -name gradlew | head -n 1)")
+
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "Android project was not found."
+            find extracted -maxdepth 4 -type f | head -100
+            exit 1
+          fi
+
           VERSION=$(sed -n 's/.*gradle-\([0-9.]*\)-\(bin\|all\)\.zip.*/\1/p' "$PROJECT_DIR/gradle/wrapper/gradle-wrapper.properties" | head -n 1)
+
+          if [ -z "$VERSION" ]; then
+            VERSION="8.9"
+          fi
+
           echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
           echo "gradle_version=$VERSION" >> "$GITHUB_OUTPUT"
 
@@ -39,25 +54,71 @@ jobs:
           gradle-version: ${{ steps.project.outputs.gradle_version }}
           validate-wrappers: false
 
-      - name: Generate debug keystore
+      - name: Fix launcher icons
+        shell: bash
         run: |
-          keytool -genkeypair -v \
-            -keystore "${{ steps.project.outputs.project_dir }}/debug.keystore" \
-            -storepass android \
-            -alias androiddebugkey \
-            -keypass android \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -dname "CN=Android Debug,O=Android,C=US"
+          set -e
+          RES="${{ steps.project.outputs.project_dir }}/app/src/main/res"
+
+          mkdir -p "$RES/mipmap"
+
+          cat > "$RES/mipmap/ic_launcher.xml" <<'EOF'
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="48dp"
+              android:height="48dp"
+              android:viewportWidth="48"
+              android:viewportHeight="48">
+              <path
+                  android:fillColor="#17243A"
+                  android:pathData="M0,0h48v48h-48z"/>
+              <path
+                  android:fillColor="#FFFFFF"
+                  android:pathData="M24,5 L40,13 L36,32 L24,43 L12,32 L8,13 Z"/>
+          </vector>
+          EOF
+
+          cp "$RES/mipmap/ic_launcher.xml" "$RES/mipmap/ic_launcher_round.xml"
+
+      - name: Generate debug keystore
+        shell: bash
+        run: |
+          set -e
+          PROJECT="${{ steps.project.outputs.project_dir }}"
+
+          if [ ! -f "$PROJECT/debug.keystore" ]; then
+            keytool -genkeypair -v \
+              -keystore "$PROJECT/debug.keystore" \
+              -storepass android \
+              -alias androiddebugkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Build APK
+        shell: bash
         run: |
+          set -e
           cd "${{ steps.project.outputs.project_dir }}"
-          gradle assembleDebug
+          gradle assembleDebug --stacktrace
+
+      - name: Check APK
+        shell: bash
+        run: |
+          APK="${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "APK file was not generated."
+            exit 1
+          fi
+
+          ls -lh "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Advanced-Privacy-Browser-APK
           path: ${{ steps.project.outputs.project_dir }}/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
