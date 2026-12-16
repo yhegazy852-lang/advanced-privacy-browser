@@ -39,28 +39,17 @@ jobs:
           gradle-version: ${{ steps.project.outputs.gradle_version }}
           validate-wrappers: false
 
-      - name: Create missing app icon
+      - name: Generate debug keystore
         run: |
-          D="${{ steps.project.outputs.project_dir }}/app/src/main/res/drawable"
-          mkdir -p "$D"
-          cat > "$D/ic_launcher.xml" <<'EOF'
-          <vector xmlns:android="http://schemas.android.com/apk/res/android"
-              android:width="48dp"
-              android:height="48dp"
-              android:viewportWidth="48"
-              android:viewportHeight="48">
-              <path
-                  android:fillColor="#17243A"
-                  android:pathData="M0,0h48v48h-48z"/>
-              <path
-                  android:fillColor="#FFFFFF"
-                  android:pathData="M24,5 L39,11 L37,29 L24,43 L11,29 L9,11 Z"/>
-              <path
-                  android:fillColor="#2878E8"
-                  android:pathData="M24,10 L34,14 L32,27 L24,36 L16,27 L14,14 Z"/>
-          </vector>
-          EOF
-          sed -i 's|@mipmap/ic_launcher_round|@drawable/ic_launcher|g; s|@mipmap/ic_launcher|@drawable/ic_launcher|g' "${{ steps.project.outputs.project_dir }}/app/src/main/AndroidManifest.xml"
+          keytool -genkeypair -v \
+            -keystore "${{ steps.project.outputs.project_dir }}/debug.keystore" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Build APK
         run: |
