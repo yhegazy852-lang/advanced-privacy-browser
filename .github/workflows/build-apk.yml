@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -21,16 +21,20 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - name: Extract project
+        run: |
+          mkdir extracted
+          unzip -q advanced-privacy-browser-mobile-build.zip -d extracted
 
       - name: Build APK
         run: |
-          chmod +x gradlew
+          PROJECT_DIR=$(dirname "$(find extracted -type f -name gradlew | head -n 1)")
+          chmod +x "$PROJECT_DIR/gradlew"
+          cd "$PROJECT_DIR"
           ./gradlew assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Advanced-Privacy-Browser
-          path: app/build/outputs/apk/debug/*.apk
+          name: Advanced-Privacy-Browser-APK
+          path: extracted/**/app/build/outputs/apk/debug/*.apk
